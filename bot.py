@@ -139,7 +139,7 @@ class JobBot(discord.Client):
     def save_seen_jobs(self) -> None:
         SEEN_FILE.write_text(json.dumps(sorted(self.seen_jobs)), encoding="utf-8")
 
-    @tasks.loop(minutes=5)
+    @tasks.loop(minutes=1)
     async def job_monitor(self) -> None:
         # Search broadly: jobs and internships in Morocco, without a city or
         # contract filter. LinkedIn is intentionally excluded from scraping.
