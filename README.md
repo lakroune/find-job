@@ -62,7 +62,7 @@ Les résultats sont envoyés en message privé. Les messages privés doivent êt
 
 ## Surveillance automatique
 
-Le bot recherche `stage Maroc` toutes les cinq minutes. À chaque cycle, il sélectionne le site suivant dans la liste et n'envoie que les offres dont le lien n'a pas encore été enregistré.
+Le bot recherche des offres `emploi Maroc` toutes les cinq minutes, notamment Stage, PFE, CDI, CDD, travail et poste. À chaque cycle, il sélectionne le site suivant dans la liste et n'envoie que les offres dont le lien n'a pas encore été enregistré.
 
 Les journaux sont écrits dans `bot.log` et les erreurs dans `bot-error.log`. Ces fichiers ne sont pas suivis par Git.
 

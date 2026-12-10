@@ -76,7 +76,7 @@ async def fetch_jobs(
                     href = urljoin(search_url, link.get("href", ""))
                     if len(title) < 8 or not href.startswith("http"):
                         continue
-                    if any(word in title.lower() for word in ("stage", "dévelop", "developer", "emploi", "ingénieur", "engineer", "job", "recrut", "offre")):
+                    if any(word in title.lower() for word in ("stage", "pfe", "cdi", "cdd", "travail", "poste", "dévelop", "developer", "emploi", "ingénieur", "engineer", "job", "recrut", "offre")):
                         found.append(Job(title, "À vérifier", location or "Maroc", href, source))
                 return found
             except (aiohttp.ClientError, TimeoutError):
@@ -141,13 +141,13 @@ class JobBot(discord.Client):
 
     @tasks.loop(minutes=5)
     async def job_monitor(self) -> None:
-        # Search broadly: stage opportunities in Morocco, without a city or
+        # Search broadly: jobs and internships in Morocco, without a city or
         # contract filter. LinkedIn is intentionally excluded from scraping.
         source_names = list(SOURCE_TEMPLATES)
         source = source_names[self.monitor_source_index % len(source_names)]
         self.monitor_source_index += 1
         print(f"Monitor: searching {source}")
-        jobs = await fetch_jobs("stage Maroc", "Maroc", "", fallback=False, sources=[source])
+        jobs = await fetch_jobs("emploi Maroc", "Maroc", "", fallback=False, sources=[source])
         if not jobs:
             print(f"Monitor: no readable stage jobs found on {source}")
             return
