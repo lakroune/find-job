@@ -81,15 +81,29 @@ async def fetch_jobs(query: str, location: str, contract: str, fallback: bool = 
     unique: dict[str, Job] = {}
     for job in jobs:
         unique.setdefault(job.url, job)
-    if unique or not fallback:
-        return list(unique.values())[:10]
+    # Keep the results diversified: one source must not fill the whole DM.
+    by_source: dict[str, list[Job]] = {source: [] for source in SOURCE_TEMPLATES}
+    for job in unique.values():
+        by_source.setdefault(job.source, []).append(job)
 
-    # Always return useful, safe public search links when a site's HTML is
-    # blocked or changed. No login or private data is used.
-    return [
-        Job(f"Ouvrir la recherche sur {source}", "Source externe", location or "Maroc", build_search_url(source, search_text), source)
-        for source in SOURCE_TEMPLATES
-    ][:10]
+    selected: list[Job] = []
+    for source in SOURCE_TEMPLATES:
+        selected.extend(by_source[source][:2])
+
+    if fallback:
+        # Always return useful public search links when a site's HTML is
+        # blocked or changed. No login or private data is used.
+        for source in SOURCE_TEMPLATES:
+            if not by_source[source]:
+                selected.append(Job(
+                    f"Ouvrir la recherche sur {source}",
+                    "Source externe",
+                    location or "Maroc",
+                    build_search_url(source, search_text),
+                    source,
+                ))
+
+    return selected[:10]
 
 
 class JobBot(discord.Client):
