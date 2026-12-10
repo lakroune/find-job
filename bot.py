@@ -44,13 +44,20 @@ def build_search_url(source: str, query: str) -> str:
     return SOURCE_TEMPLATES[source].format(query=quote_plus(query))
 
 
-async def fetch_jobs(query: str, location: str, contract: str, fallback: bool = True) -> list[Job]:
+async def fetch_jobs(
+    query: str,
+    location: str,
+    contract: str,
+    fallback: bool = True,
+    sources: list[str] | None = None,
+) -> list[Job]:
     """Fetch a small result set from public pages.
 
     Sites may change their HTML structure; selectors are deliberately generic
     and failures from one source do not stop the other source.
     """
     search_text = " ".join(part for part in (query, location, contract) if part)
+    selected_sources = sources or list(SOURCE_TEMPLATES)
     timeout = aiohttp.ClientTimeout(total=8)
     headers = {"User-Agent": "Mozilla/5.0 (compatible; JobAlertBot/1.0)"}
 
@@ -75,25 +82,25 @@ async def fetch_jobs(query: str, location: str, contract: str, fallback: bool = 
             except (aiohttp.ClientError, TimeoutError):
                 return []
 
-        batches = await asyncio.gather(*(fetch_source(source) for source in SOURCE_TEMPLATES))
+        batches = await asyncio.gather(*(fetch_source(source) for source in selected_sources))
         jobs = [job for batch in batches for job in batch]
 
     unique: dict[str, Job] = {}
     for job in jobs:
         unique.setdefault(job.url, job)
     # Keep the results diversified: one source must not fill the whole DM.
-    by_source: dict[str, list[Job]] = {source: [] for source in SOURCE_TEMPLATES}
+    by_source: dict[str, list[Job]] = {source: [] for source in selected_sources}
     for job in unique.values():
         by_source.setdefault(job.source, []).append(job)
 
     selected: list[Job] = []
-    for source in SOURCE_TEMPLATES:
+    for source in selected_sources:
         selected.extend(by_source[source][:2])
 
     if fallback:
         # Always return useful public search links when a site's HTML is
         # blocked or changed. No login or private data is used.
-        for source in SOURCE_TEMPLATES:
+        for source in selected_sources:
             if not by_source[source]:
                 selected.append(Job(
                     f"Ouvrir la recherche sur {source}",
@@ -113,6 +120,7 @@ class JobBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.seen_jobs = self.load_seen_jobs()
         self.monitor_initialized = bool(self.seen_jobs)
+        self.monitor_source_index = 0
 
     async def setup_hook(self) -> None:
         await self.tree.sync()
@@ -135,16 +143,20 @@ class JobBot(discord.Client):
     async def job_monitor(self) -> None:
         # Search broadly: stage opportunities in Morocco, without a city or
         # contract filter. LinkedIn is intentionally excluded from scraping.
-        jobs = await fetch_jobs("stage Maroc", "Maroc", "", fallback=False)
+        source_names = list(SOURCE_TEMPLATES)
+        source = source_names[self.monitor_source_index % len(source_names)]
+        self.monitor_source_index += 1
+        print(f"Monitor: searching {source}")
+        jobs = await fetch_jobs("stage Maroc", "Maroc", "", fallback=False, sources=[source])
         if not jobs:
-            print("Monitor: no readable stage jobs found")
+            print(f"Monitor: no readable stage jobs found on {source}")
             return
 
         new_jobs = [job for job in jobs if job.url not in self.seen_jobs]
         self.seen_jobs.update(job.url for job in jobs)
         self.save_seen_jobs()
         if not new_jobs:
-            print("Monitor: no new jobs")
+            print(f"Monitor: no new jobs on {source}")
             return
 
         try:
@@ -157,7 +169,7 @@ class JobBot(discord.Client):
                 embed.set_footer(text=f"Stage Maroc · {job.source}")
                 embeds.append(embed)
             await owner.send(content=f"لقيت {len(new_jobs)} عروض Stage جديدة فالمغرب 🚀", embeds=embeds)
-            print(f"Monitor: sent {len(new_jobs)} new jobs")
+            print(f"Monitor: sent {len(new_jobs)} new jobs from {source}")
         except (discord.Forbidden, discord.HTTPException) as error:
             print(f"Monitor: could not send DM: {error}")
 
