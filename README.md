@@ -5,12 +5,12 @@ Bot Discord en Python qui recherche des offres de stage au Maroc et envoie les n
 ## Fonctionnalités
 
 - Recherche manuelle avec la commande `/jobs`.
-- Recherche automatique toutes les 5 minutes.
+- Recherche automatique toutes les cinq minutes sur un site différent.
 - Un seul site est interrogé à chaque cycle afin de limiter les requêtes.
-- Rotation entre Rekrute, Emploi.ma, Bayt, EmploiBoost, Dreamjob, MarocAnnonces, Indeed Maroc, ANAPEC et Emploi Public.
+- La rotation commence par Rekrute par défaut. `MONITOR_SOURCE` permet de choisir le premier site.
 - Envoi des nouvelles offres en DM.
 - Détection des doublons avec `seen_jobs.json`.
-- Fallback vers le lien de recherche public lorsqu'un site bloque la lecture automatique.
+- Lecture des fiches individuelles pour récupérer le titre, l'entreprise, la ville et le contrat quand ils sont disponibles.
 
 ## Installation
 
@@ -62,13 +62,15 @@ Les résultats sont envoyés en message privé. Les messages privés doivent êt
 
 ## Surveillance automatique
 
-Le bot recherche des offres `emploi Maroc` toutes les minutes, notamment Stage, PFE, CDI, CDD, travail et poste. À chaque cycle, il sélectionne le site suivant dans la liste et n'envoie que les offres dont le lien n'a pas encore été enregistré.
+Toutes les cinq minutes, le bot passe au site suivant et revient au premier après le dernier. Il parcourt jusqu'à huit pages et ouvre jusqu'à 80 fiches non envoyées, selon la pagination disponible. Chaque lien est enregistré après l'envoi du DM. La commande `/jobs` continue de rechercher sur plusieurs sites.
+
+Avec `DEEPSEEK_API_KEY`, chaque DM inclut un résumé court en français, les technologies citées, le contrat, la ville et un point à vérifier. L'e-mail est ajouté uniquement s'il figure dans le texte de l'annonce. Le lien direct est toujours inclus.
 
 Les journaux sont écrits dans `bot.log` et les erreurs dans `bot-error.log`. Ces fichiers ne sont pas suivis par Git.
 
 ## Sources et limites
 
-Les sources publiques peuvent modifier leur HTML, limiter les requêtes ou bloquer les robots. Dans ce cas, le bot envoie le lien de recherche du site lorsqu'il est disponible.
+Les sources publiques peuvent modifier leur HTML, limiter les requêtes ou bloquer les robots. Les sites bloqués ou sans fiche lisible ne produisent pas d'alerte ; un lien de recherche n'est pas présenté comme une offre.
 
 LinkedIn n'est pas collecté par scraping direct. Une API officielle ou un accès autorisé est nécessaire pour une intégration LinkedIn conforme aux conditions d'utilisation.
 
