@@ -44,6 +44,7 @@ SOURCE_TEMPLATES = {
     "Dreamjob": "https://www.dreamjob.ma/?s={query}",
     "MarocAnnonces": "https://www.marocannonces.com/maroc/offres-emploi/{query}.html",
     "Indeed Maroc": "https://ma.indeed.com/jobs?q={query}&l=Maroc",
+    "LinkedIn": "https://www.linkedin.com/jobs/search/?keywords={query}&location=Morocco&sortBy=DD",
     "ANAPEC": "https://anapec.org/",
     "Emploi Public": "https://www.emploi-public.ma/",
 }
@@ -63,6 +64,7 @@ DETAIL_PATHS = {
     "Dreamjob": r"/(?:emploi|stage|concours)/[^/]+/?$",
     "MarocAnnonces": r"/.+-b\d+\.html$",
     "Indeed Maroc": r"^/viewjob/?$",
+    "LinkedIn": r"^/jobs/view/(?:[^/]+-)?\d+/?$",
     "Emploi Public": r"/(?:emploi|concours|offre)(?:/details?)?/[^/]+/?$",
 }
 
@@ -126,7 +128,7 @@ def extract_job(soup, url: str, source: str) -> Job | None:
     else:
         detail = soup.select_one(
             '[itemprop="description"], #job-description, .job-description, '
-            '#recruiterDescription, .col-md-12.blc, article .entry-content'
+            '#recruiterDescription, .col-md-12.blc, article .entry-content, .show-more-less-html__markup'
         )
         description = detail.get_text(" ", strip=True) if detail else ""
     email = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", description)
@@ -186,7 +188,7 @@ async def analyze_job(job: Job, session: aiohttp.ClientSession) -> str:
                     return "Analyse temporairement indisponible."
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, IndexError, TypeError) as error:
             status = getattr(error, "status", None)
-            print(f"DeepSeek: analyse indisponible ({status or type(error).__name__})")
+            print(f"DeepSeek : analyse indisponible ({status or type(error).__name__})")
             return "Analyse temporairement indisponible."
         if len(AI_CACHE) >= 500:
             del AI_CACHE[next(iter(AI_CACHE))]
@@ -245,10 +247,11 @@ async def fetch_jobs(
     headers = {"User-Agent": "Mozilla/5.0 (compatible; JobAlertBot/1.0)"}
     concurrency = asyncio.Semaphore(8)
 
-    async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+    async with aiohttp.ClientSession(timeout=timeout) as session:
         async def read_page(url: str):
             try:
-                async with concurrency, session.get(url) as response:
+                request_headers = None if urlsplit(url).hostname == "www.linkedin.com" else headers
+                async with concurrency, session.get(url, headers=request_headers) as response:
                     response.raise_for_status()
                     return BeautifulSoup(await response.text(errors="replace"), "html.parser"), str(response.url)
             except (aiohttp.ClientError, TimeoutError):
@@ -279,6 +282,13 @@ async def fetch_jobs(
                         continue
                     href = urljoin(page_url, raw).split("#", 1)[0]
                     parts = urlsplit(href)
+                    if source == "LinkedIn" and parts.scheme == "https" and (
+                        parts.hostname == "linkedin.com" or (parts.hostname or "").endswith(".linkedin.com")
+                    ):
+                        job_id = re.search(r"(\d+)/?$", parts.path)
+                        if job_id and re.fullmatch(DETAIL_PATHS[source], parts.path):
+                            candidates[f"https://www.linkedin.com/jobs/view/{job_id[1]}"] = None
+                        continue
                     if parts.scheme == "https" and parts.hostname == host and href != page_url:
                         if source != "Indeed Maroc":
                             href = href.split("?", 1)[0]
@@ -304,7 +314,11 @@ async def fetch_jobs(
                 return extract_job(soup, url, source)
 
             unread = [url for url in candidates if seen_urls is None or url not in seen_urls]
-            details = await asyncio.gather(*(fetch_detail(url) for url in unread[:80]))
+            details = []
+            batch_size = 2 if source == "LinkedIn" else 8
+            for offset in range(0, min(len(unread), 80), batch_size):
+                batch = unread[offset:min(offset + batch_size, 80)]
+                details.extend(await asyncio.gather(*(fetch_detail(url) for url in batch)))
             return [
                 job for job in details
                 if job is not None and IT_TERMS.search(f"{job.title} {job.description}")
@@ -346,7 +360,7 @@ class JobBot(discord.Client):
         self.job_monitor.start()
 
     async def on_ready(self) -> None:
-        print(f"Connected as {self.user} ({self.user.id})")
+        print(f"Connecté à Discord en tant que {self.user} ({self.user.id})")
 
     @staticmethod
     def load_seen_jobs() -> set[str]:
@@ -361,30 +375,32 @@ class JobBot(discord.Client):
     @tasks.loop(minutes=5)
     async def job_monitor(self) -> None:
         # Search broadly: jobs and internships in Morocco, without a city or
-        # contract filter. LinkedIn is intentionally excluded from scraping.
+        # contract filter.
         source = self.monitor_sources[self.monitor_source_index]
         self.monitor_source_index = (self.monitor_source_index + 1) % len(self.monitor_sources)
-        print(f"Monitor: searching {source}")
-        query = "" if source in {"Rekrute", "Bayt", "EmploiBoost", "Indeed Maroc"} else "emploi"
+        print(f"Surveillance : recherche sur {source}")
+        query = "informatique" if source == "LinkedIn" else (
+            "" if source in {"Rekrute", "Bayt", "EmploiBoost", "Indeed Maroc"} else "emploi"
+        )
         jobs = await fetch_jobs(query, "", "", sources=[source], per_source=80, seen_urls=self.seen_jobs)
         if not jobs:
-            print(f"Monitor: no readable jobs found on {source}")
+            print(f"Surveillance : aucune offre lisible trouvée sur {source}")
             return
 
         new_jobs = [job for job in jobs if job.url not in self.seen_jobs]
         if not new_jobs:
-            print(f"Monitor: no new jobs on {source}")
+            print(f"Surveillance : aucune nouvelle offre sur {source}")
             return
 
         try:
             owner = (await self.application_info()).owner
-            content = f"لقيت {len(new_jobs)} عروض جديدة فالمغرب 🚀"
+            content = f"Nouvelles offres au Maroc : {len(new_jobs)}"
             async for job in send_job_results(owner, new_jobs, content, discord.Color.green()):
                 self.seen_jobs.add(job.url)
                 self.save_seen_jobs()
-            print(f"Monitor: sent {len(new_jobs)} new jobs from {source}")
+            print(f"Surveillance : nouvelles offres de {source} envoyées : {len(new_jobs)}")
         except (discord.Forbidden, discord.HTTPException) as error:
-            print(f"Monitor: could not send DM: {error}")
+            print(f"Surveillance : envoi du message privé impossible (Discord, HTTP {error.status}, code {error.code})")
 
     @job_monitor.before_loop
     async def before_job_monitor(self) -> None:
@@ -394,27 +410,27 @@ class JobBot(discord.Client):
 bot = JobBot()
 
 
-@bot.tree.command(name="jobs", description="قلب على عروض stage و CDI فالمغرب")
+@bot.tree.command(name="jobs", description="Rechercher des offres d'emploi et de stage au Maroc")
 @app_commands.describe(
-    keyword="المجال أو المهارة، مثال: Python developer",
-    location="المدينة، مثال: Casablanca",
-    contract="نوع العقد: stage أو cdi أو خليه خاوي",
+    keyword="Domaine ou compétence, par exemple : développeur Python",
+    location="Ville, par exemple : Casablanca",
+    contract="Type de contrat (facultatif), par exemple : stage ou CDI",
 )
 async def jobs_command(interaction: discord.Interaction, keyword: str, location: str = "Maroc", contract: str = "") -> None:
     await interaction.response.defer(thinking=True)
     results = (await fetch_jobs(keyword, location, contract))[:10]
     if not results:
-        await interaction.followup.send("ما لقيتش نتائج دابا. جرّب كلمات أخرى أو مدينة أخرى.", ephemeral=True)
+        await interaction.followup.send("Aucune offre trouvée. Essayez un autre mot-clé ou une autre ville.", ephemeral=True)
         return
 
     try:
-        content = f"لقيت {len(results)} عروض لـ **{keyword[:200]}** فـ {location[:100]}."
+        content = f"Offres trouvées pour **{keyword[:200]}** — {location[:100]} : {len(results)}."
         async for _ in send_job_results(interaction.user, results, content, discord.Color.blue()):
             pass
-        await interaction.followup.send("صيفطت ليك العروض فـ DM الخاص ✅", ephemeral=True)
+        await interaction.followup.send("Les offres ont été envoyées en message privé.", ephemeral=True)
     except discord.Forbidden:
         await interaction.followup.send(
-            "ما قدرتش نصيفط DM. حلّ Direct Messages ديال السيرفر وجرب الأمر من جديد.",
+            "Impossible d'envoyer un message privé. Autorisez les messages privés du serveur, puis réessayez.",
             ephemeral=True,
         )
 
@@ -422,6 +438,6 @@ async def jobs_command(interaction: discord.Interaction, keyword: str, location:
 if __name__ == "__main__":
     token = os.getenv("DISCORD_TOKEN")
     if not token or token == "put_your_discord_bot_token_here":
-        raise RuntimeError("DISCORD_TOKEN ناقص. نسخ .env.example إلى .env وحط التوكن ديالك.")
+        raise RuntimeError("DISCORD_TOKEN manquant. Copiez .env.example dans .env et renseignez votre jeton Discord.")
     bot.run(token)
 

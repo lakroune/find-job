@@ -47,7 +47,7 @@ Ne publiez jamais `.env` ou votre token sur GitHub. Le fichier `.env` est ignor�
 Le bot doit afficher :
 
 ```text
-Connected as find-job#0115
+Connecté à Discord en tant que find-job#0115
 ```
 
 ## Recherche manuelle
@@ -72,7 +72,7 @@ Les journaux sont écrits dans `bot.log` et les erreurs dans `bot-error.log`. Ce
 
 Les sources publiques peuvent modifier leur HTML, limiter les requêtes ou bloquer les robots. Les sites bloqués ou sans fiche lisible ne produisent pas d'alerte ; un lien de recherche n'est pas présenté comme une offre.
 
-LinkedIn n'est pas collecté par scraping direct. Une API officielle ou un accès autorisé est nécessaire pour une intégration LinkedIn conforme aux conditions d'utilisation.
+LinkedIn est inclus via ses pages d'offres publiques pour le Maroc, sans connexion à un compte. Si LinkedIn bloque ou limite les requêtes, le bot ignore la source pour ce cycle.
 
 ## Arrêter le bot
 
