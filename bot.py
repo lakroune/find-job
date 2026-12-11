@@ -66,6 +66,21 @@ DETAIL_PATHS = {
     "Emploi Public": r"/(?:emploi|concours|offre)(?:/details?)?/[^/]+/?$",
 }
 
+IT_TERMS = re.compile(
+    r"(?<!\w)(?:informatique|informaticien\w*|développeu\w*|developpeu\w*|"
+    r"développement logiciel|développement web|developers?|software|"
+    r"front[ -]?end|back[ -]?end|full[ -]?stack|"
+    r"java(?:script|[ -]?ee)?|j2ee|jakarta ee|jdbc|jsp|typescript|js|html5?|css3?|"
+    r"react(?:[ .-]?js)?|angular(?:js)?|vue(?:\.js|js)|svelte|next\.js|"
+    r"node(?:\.js|js)|express(?:\.js|js)|nestjs|python|django|flask|fastapi|php|laravel|symfony|"
+    r"spring(?:[ -]?boot)?|hibernate|maven|gradle|\.net|asp\.net|c\+\+|c\#|"
+    r"sql|nosql|database\w*|bases? de donn[ée]es|postgre(?:sql|s)|mysql|mongo(?:[ -]?db)|"
+    r"mariadb|sqlite|redis|oracle database|sql server|elasticsearch|cassandra|"
+    r"servicenow|service now|devops|kubernetes|docker|cybersécurité|"
+    r"cybersecurity|data engineer\w*|data scien\w*|systèmes d'information)(?!\w)",
+    re.IGNORECASE,
+)
+
 
 def postings(value):
     if isinstance(value, list):
@@ -290,7 +305,10 @@ async def fetch_jobs(
 
             unread = [url for url in candidates if seen_urls is None or url not in seen_urls]
             details = await asyncio.gather(*(fetch_detail(url) for url in unread[:80]))
-            return [job for job in details if job is not None]
+            return [
+                job for job in details
+                if job is not None and IT_TERMS.search(f"{job.title} {job.description}")
+            ]
 
         batches = await asyncio.gather(*(fetch_source(source) for source in selected_sources))
         jobs = [job for batch in batches for job in batch]
